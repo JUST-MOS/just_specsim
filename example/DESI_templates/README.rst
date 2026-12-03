@@ -5,7 +5,9 @@ DESI Basis Templates
 Introduction
 ------------
 
-This repository contains the DESI basis templates.
+Place ``bgs_templates_v2.3.fits`` from the `DESI DR1 v3.2 collection <https://data.desi.lbl.gov/public/dr1/spectro/templates/basis_templates/v3.2/>`__ in this directory to run the BGS example. The upstream version history below describes the collection.
+
+`中文使用说明 <README_zh.rst>`__
 
 Versions
 --------

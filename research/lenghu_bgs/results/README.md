@@ -1,5 +1,7 @@
 # Result index and provenance
 
+[简体中文](README_zh.md) · [Workflow](../README.md)
+
 - [Updated fiber model: main report](tractor_redrock_20261121/analysis_extended/RESULTS_zh.md),
   [recovery figure](tractor_redrock_20261121/analysis_extended/recovery_comparison.png),
   [individual outcomes](tractor_redrock_20261121/analysis_extended/individual_results.csv),
@@ -14,6 +16,8 @@
   and [illustrative point-estimate interpolation](effective_bgs_point95_20261123/RESULTS_zh.md).
 - [Later smooth-atmosphere candidate](atmosphere_qiu_calibrated_20261115/README_zh.md):
   this was not substituted into the Redrock results above.
+
+Both magnitude selections are cumulative. The brighter 578 galaxies also contribute to the 1,332-object sample. The threshold table reports point-estimate crossings and confidence-bound crossings in separate columns.
 
 The updated result's main criterion is a one-sided 95% Clopper–Pearson lower
 bound reaching 95%, adjusted for eight tested times. First passing **tested

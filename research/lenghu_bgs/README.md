@@ -1,5 +1,7 @@
 # JUST BGS redshift-recovery workflow
 
+[简体中文](README_zh.md) · [Repository overview](../../README.rst)
+
 This research workflow reproduces the conditional Lenghu simulations used to
 compare JUST exposure times with DESI BGS. It keeps the historical numerical
 simulator and its Redrock 0.15.4 optimization unchanged, while constructing a
@@ -25,6 +27,10 @@ Redrock calibration of the updated fiber model.
 
 See [results and version index](results/README.md) for the latest recovery
 tables, old/new comparison, confidence definitions and historical analyses.
+
+## Check the public results
+
+From the repository root, run `python research/lenghu_bgs/verify_results.py` with NumPy, SciPy and pandas installed. It checks the delivery hashes and recomputes the curves and thresholds from the saved individual fits. The simulation and fit steps below require additional data.
 
 ## Data and dependencies
 
