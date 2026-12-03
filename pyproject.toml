@@ -29,10 +29,10 @@ coverage = ["pytest-cov", "coveralls"]
 doc = ["Sphinx", "sphinx-rtd-theme"]
 
 [project.urls]
-Documentation = "https://just_specsim.readthedocs.io/en/latest/"
-Repository = "https://github.com/nye17/just_specsim"
-Issues = "https://github.com/nye17/just_specsim/issues"
-Changelog = "https://github.com/nye17/just_specsim/blob/main/doc/changes.rst"
+Documentation = "https://github.com/JUST-MOS/just_specsim/blob/main/doc/index.rst"
+Repository = "https://github.com/JUST-MOS/just_specsim"
+Issues = "https://github.com/JUST-MOS/just_specsim/issues"
+Changelog = "https://github.com/JUST-MOS/just_specsim/blob/main/doc/changes.rst"
 
 # [project.scripts]
 # template_main_script = just_specsim.main:main

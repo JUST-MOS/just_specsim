@@ -1,16 +1,18 @@
-================
-just_specsim API
-================
+SpectrumMaker API
+=================
 
-This is used to include docstrings from modules. See `the autodoc documentation`_.
+Import ``SpectrumMaker`` from ``just_specsim``. Construct it once to reuse the template catalogue search tree for successive calls. The BGS generator loads on first use.
 
-.. _`the autodoc documentation`: http://sphinx-doc.org/ext/autodoc.html?highlight=automodule#directive-automodule
+.. code-block:: python
 
-If you're loading a module here, and don't see some functions, try adding the
-``:imported-members:`` option.
+    maker(z, Mr, color, seed=1, nocolorcuts=True, saveto=None)
 
-.. automodule:: just_specsim
-    :members:
+Supply a scalar for each of ``z``, ``Mr`` and ``color``, or three equal-length one-dimensional arrays. ``z`` sets the output redshift. ``Mr`` and ``color`` select the nearest template in the catalogue's r absolute magnitude and g−r colour. The default skips the colour-selection cuts. In a batch the seed for object i is ``seed + i`` (zero-based).
 
-.. automodule:: just_specsim.main
-    :members:
+The return order is ``wave, flux, meta, objmeta``.
+
+* ``wave`` is the shared, one-dimensional observer-frame wavelength grid in Å.
+* ``flux`` is observed-frame flux density in units of 10⁻¹⁷ erg s⁻¹ cm⁻² Å⁻¹. One object gives shape ``(nwave,)``. Multiple objects give ``(nobj, nwave)``.
+* ``meta`` holds template and normalization information. ``objmeta`` holds BGS-specific properties such as velocity dispersion. Each is an Astropy table row for one object and a table for a batch.
+
+Set ``saveto`` to a directory to write ``spectra.fits`` (WAVELENGTH and two-dimensional FLUX), ``meta.fits`` and ``objmeta.fits``. Existing files with these names are overwritten. These files describe the source spectrum before the ETC simulation.

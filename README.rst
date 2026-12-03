@@ -1,24 +1,41 @@
-============
-JUST_specsim
-============
+JUST spectral simulations
+=========================
 
-Introduction
-============
+`简体中文 <README_zh.rst>`__
 
-This repository hosts the JUST spectroscopic simulation suite.
+Simulate a galaxy spectrum for the Jiaotong University Spectroscopic Telescope (JUST), or investigate how often Redrock recovers a reference redshift at a given exposure time.
 
-Installation
-====================
+Choose a workflow
+-----------------
 
-JUST_ Python packages should be installable by pip_.  For example::
+* `Generate one mock observation <doc/guide.rst>`__. Select a DESI Bright Galaxy Survey (BGS) template by rest-frame absolute magnitude and colour. Use JUST ETC to add the instrument response and noise and export a Redrock-compatible FITS file.
+* `Reproduce the Lenghu BGS study <research/lenghu_bgs/README.md>`__. Simulate FastSpecFit models of DESI EDR galaxies under two model skies and fit their redshifts. The full pilot needs the group archive on Gravity.
+* `Explore the results <research/lenghu_bgs/results/README.md>`__. The public tables contain the individual outcomes, recovery curves and exposure thresholds for both fiber models.
 
-    pip install .
+Install the package
+-------------------
 
-after you `cd` into the local directory.
+Clone the repository in an isolated Python 3.10 or later environment and install the package.
 
+.. code-block:: sh
+
+    git clone https://github.com/JUST-MOS/just_specsim.git
+    cd just_specsim
+    python -m pip install -e .
+
+Quick start: verify the published tables
+----------------------------------------
+
+From the repository root, recompute the recovery statistics using the bundled tables.
+
+.. code-block:: sh
+
+    python -m pip install numpy scipy pandas
+    python research/lenghu_bgs/verify_results.py
+
+A successful check reports 52 curves and eight thresholds. For spectrum generation, follow the installation and template setup in the user guide above.
 
 License
-=======
+-------
 
-`just_specsim` is free software licensed under a 3-clause BSD-style license. For details see
-the ``LICENSE.rst`` file.
+`BSD-3-Clause <LICENSE.rst>`__ applies to the project. The bundled Tractor DR9.4 reference code carries its own `GPLv2 <research/lenghu_bgs/frozen_code/high_sersic_legacy_20261121/reference/tractor_dr9_4/LICENSE>`__.
