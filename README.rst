@@ -24,6 +24,10 @@ Clone the repository in an isolated Python 3.10 or later environment and install
     cd just_specsim
     python -m pip install -e .
 
+See the `0.2.0 changes <doc/changes.rst>`__ for the new BGS catalog, default zenith angle and compatibility with JUST ETC v1.2.1. The BGS template library is downloaded separately.
+
+To run the source tests, install ``python -m pip install -e ".[test]"`` and run ``python -m pytest py/just_specsim/test research/lenghu_bgs/test_workflow.py``. After installing JUST ETC v1.2.1, run ``python -m pytest example/test_etc_bridge.py``.
+
 Quick start: verify the published tables
 ----------------------------------------
 

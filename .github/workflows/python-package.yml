@@ -1,0 +1,94 @@
+name: SpecSim tests and release
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+env:
+  MPLBACKEND: Agg
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install SpecSim and test dependencies
+        run: python -m pip install -e '.[test]'
+      - name: Test BGS spectra, catalogs and the historical workflow
+        run: |
+          python -m compileall -q py/just_specsim example
+          python -m pytest -q py/just_specsim/test research/lenghu_bgs/test_workflow.py
+          python research/lenghu_bgs/verify_results.py
+      - name: Test the JUST ETC v1.2.1 bridge
+        run: |
+          python -m pip install 'git+https://github.com/JUST-MOS/just_etc.git@4d319eded19b9964a73a14549cffd68e2e3d8016'
+          python -c 'import just_etc; assert just_etc.__version__ == "1.2.1"'
+          python -m pip check
+          python -m pytest -q example/test_etc_bridge.py
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build wheel from source distribution
+        run: |
+          python -m pip install build
+          python -m build
+      - name: Check the installed wheel and release version
+        run: |
+          python -m pip install dist/*.whl pytest
+          python -m pip check
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            python -I .github/scripts/check_install.py dist/*.whl "$GITHUB_REF_NAME"
+          else
+            python -I .github/scripts/check_install.py dist/*.whl
+          fi
+          python -I -m pytest -q --pyargs just_specsim.test
+          (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: just-specsim-dist
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: just-specsim-dist
+          path: dist
+      - name: Publish the verified distributions on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "JUST SpecSim $GITHUB_REF_NAME" \
+            *.whl *.tar.gz SHA256SUMS
