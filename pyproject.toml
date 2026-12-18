@@ -1,6 +1,6 @@
 [build-system]
 # It is not necessary to add "wheel" to requires.
-requires = ["setuptools"]
+requires = ["setuptools>=77.0.3"]
 build-backend = 'setuptools.build_meta'
 
 [project]
@@ -12,7 +12,7 @@ license-files = ["LICENSE.rst"]
 readme = "README.rst"
 description = "JUST spectral simulation"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["numpy", "scipy", "astropy", "fitsio", "healpy", "speclite"]
 keywords = ["JUST", "specsim"]
 classifiers = [ "Development Status :: 5 - Production/Stable",
                 "Environment :: Console",
@@ -89,8 +89,8 @@ script-files = ["bin/template_main_script"]
 # so you do NOT have to specify this line.
 # include-package-data = true
 
-# [tool.setuptools.package-data]
-# "just_specsim" = ["data/*"]
+[tool.setuptools.package-data]
+"just_specsim" = ["data/*.ecsv", "data/*.fits"]
 # "just_specsim.test" = ["t/*"]
 
 [tool.setuptools.packages.find]

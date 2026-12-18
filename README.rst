@@ -9,6 +9,7 @@ Choose a workflow
 -----------------
 
 * `Generate one mock observation <doc/guide.rst>`__. Select a DESI Bright Galaxy Survey (BGS) template by rest-frame absolute magnitude and colour. Use JUST ETC to add the instrument response and noise and export a Redrock-compatible FITS file.
+* `Generate a catalog and attach fit results <doc/api.rst>`__. Pin the template file and checksum, set the total DECam r magnitude and derive random seeds by target ID. Keep failed simulations and missing fits in the parent sample.
 * `Reproduce the Lenghu BGS study <research/lenghu_bgs/README.md>`__. Simulate FastSpecFit models of DESI EDR galaxies under two model skies and fit their redshifts. The full pilot needs the group archive on Gravity.
 * `Explore the results <research/lenghu_bgs/results/README.md>`__. The public tables contain the individual outcomes, recovery curves and exposure thresholds for both fiber models.
 

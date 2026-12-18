@@ -5,7 +5,7 @@ desisim.templates
 Functions to simulate spectral templates for DESI.
 """
 
-import os
+from pathlib import Path
 import sys
 import numpy as np
 import multiprocessing
@@ -69,8 +69,8 @@ class EMSpectrum(object):
     (note: must be a log-base10, i.e., constant-velocity pixel array!) or via the MINWAVE,
     MAXWAVE, and CDELT_KMS arguments.
 
-    In addition, three data files are required: ${DESISIM}/data/recombination_lines.escv,
-    ${DESISIM}/data/forbidden_lines.esv, and ${DESISIM}/data/forbidden_mog.fits.
+    The package includes the recombination and forbidden line lists
+    and the forbidden-line mixture model.
 
     TODO (@moustakas): Incorporate AGN-like emission-line ratios.
     TODO (@moustakas): Think about how to best include dust attenuation in the lines.
@@ -102,7 +102,6 @@ class EMSpectrum(object):
     def __init__(self, minwave=3650.0, maxwave=7075.0, cdelt_kms=20.0, log10wave=None,
                  include_mgii=False):
 
-        # from importlib import resources
         from astropy.table import Table, Column, vstack
 
         log = get_logger()
@@ -115,21 +114,11 @@ class EMSpectrum(object):
         else:
             self.log10wave = log10wave
 
-        # Read the files which contain the recombination and forbidden lines.
-        recombfile = 'data/recombination_lines.ecsv'
-        forbidfile = 'data/forbidden_lines.ecsv'
-        forbidmogfile = 'data/forbidden_mogs.fits'
-
-        if not os.path.isfile(recombfile):
-            log.fatal('Required data file {} not found!'.format(recombfile))
-            raise IOError
-        if not os.path.isfile(forbidfile):
-            log.fatal('Required data file {} not found!'.format(forbidfile))
-            raise IOError
-        if not os.path.isfile(forbidmogfile):
-            log.fatal('Required data file {} not found!'.format(forbidmogfile))
-            raise IOError
-
+        # The line lists and mixture model are small package resources.
+        data = Path(__file__).resolve().parent / "data"
+        recombfile = data / "recombination_lines.ecsv"
+        forbidfile = data / "forbidden_lines.ecsv"
+        forbidmogfile = data / "forbidden_mogs.fits"
         recombdata = Table.read(recombfile, format='ascii.ecsv', guess=False)
         forbiddata = Table.read(forbidfile, format='ascii.ecsv', guess=False)
         self.include_mgii = include_mgii
@@ -883,9 +872,10 @@ class GALAXY(object):
                     if nocontinuum:
                         magnorm = np.repeat(10**(-0.4*mag), nbasechunk)
                     else:
-                        normmaggies = np.array(normfilt[magfilter[ii]].get_ab_maggies(
-                            restflux, zwave, mask_invalid=True)[magfilter[ii]])
-                        assert(np.all(normmaggies > 0))
+                        normmaggies = np.asarray(normfilt[magfilter[ii]].get_ab_maggies(
+                            restflux, zwave, mask_invalid=False)[magfilter[ii]])
+                        if not np.all(np.isfinite(normmaggies) & (normmaggies > 0)):
+                            raise ValueError(f"Invalid template flux in {magfilter[ii]}")
                         magnorm = 10**(-0.4*mag) / normmaggies
 
                     synthnano = dict()
