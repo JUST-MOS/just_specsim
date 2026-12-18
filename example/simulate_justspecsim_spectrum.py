@@ -6,14 +6,14 @@ That spectrum is converted from Redrock flux units to physical FLAM and passed
 through the JUST ETC noise model.  The result is written in the same
 Redrock-compatible FITS layout as ``simulate_mock_spectrum.py``.
 
-The current just_specsim repository loads its template and line data relative
-to its ``example`` directory.  This program handles that repository detail via
-``--just-specsim-root`` and does not modify the just_specsim checkout.
+Use --template-file with a pinned SpecSim checkout to select the external
+library. Specify --template-version, --header-version and --template-sha256
+to verify its identity before generating the source.
 
 Example
 -------
-python examples/simulate_justspecsim_spectrum.py \
-    --just-specsim-root ../just_specsim \
+python example/simulate_justspecsim_spectrum.py \
+    --just-specsim-root . \
     --redshift 0.1 --absolute-magnitude-r -21 --color-gr 0.7 \
     --exposure-time 900 --exposures 4 \
     --output output/justspecsim_redrock.fits \
@@ -22,57 +22,39 @@ python examples/simulate_justspecsim_spectrum.py \
 
 from argparse import ArgumentParser
 from contextlib import contextmanager
-import os
 from pathlib import Path
 import sys
 import warnings
 
 import numpy as np
 
-# When this example is run directly from a Git checkout, prefer that checkout's
-# source tree over an older just_etc installation in the active environment.
-JUST_ETC_SOURCE = Path(__file__).resolve().parents[1] / "py"
-if str(JUST_ETC_SOURCE) not in sys.path:
-    sys.path.insert(0, str(JUST_ETC_SOURCE))
-
+from just_etc.lenghu_sky import ZENITH_DEG
 from just_etc import JUSTExposureTimeCalculator, write_redrock_mock_spectrum
 
 
-DEFAULT_SPECSIM_ROOT = Path(__file__).resolve().parents[2] / "just_specsim"
+DEFAULT_SPECSIM_ROOT = Path(__file__).resolve().parents[1]
 SPECSIM_FLUX_SCALE = 1.0e-17
 ARM_COLORS = ("#3572A5", "#D97706", "#B91C1C")
 ARM_LABELS = ("arm 0", "arm 1", "arm 2")
 PLOT_MIN_SNR = 0.5
 
+
 @contextmanager
 def _just_specsim_repository(specsim_root):
-    """Make the checkout importable and expose its repository-relative data."""
+    """Import the requested checkout and reject an already-loaded different one."""
     root = Path(specsim_root).expanduser().resolve()
-    package_dir = root / "py" / "just_specsim"
-    example_dir = root / "example"
-    required = (
-        package_dir / "maker.py",
-        example_dir / "DESI_templates",
-        example_dir / "data",
-    )
-    missing = [str(path) for path in required if not path.exists()]
-    if missing:
-        raise FileNotFoundError(
-            "just_specsim checkout is incomplete; missing: " + ", ".join(missing)
-        )
-
-    package_parent = str(package_dir.parent)
-    old_cwd = Path.cwd()
-    inserted = package_parent not in sys.path
-    if inserted:
-        sys.path.insert(0, package_parent)
+    source = root / "py"
+    expected = source / "just_specsim" / "maker.py"
+    if not expected.is_file():
+        raise FileNotFoundError(expected)
+    sys.path.insert(0, str(source))
     try:
-        os.chdir(example_dir)
-        yield root
+        from just_specsim import maker
+        if Path(maker.__file__).resolve() != expected.resolve():
+            raise RuntimeError("Another just_specsim checkout is already loaded")
+        yield maker
     finally:
-        os.chdir(old_cwd)
-        if inserted:
-            sys.path.remove(package_parent)
+        sys.path.remove(str(source))
 
 
 def _validate_specsim_spectrum(wave_aa, flux_redrock):
@@ -88,8 +70,7 @@ def _validate_specsim_spectrum(wave_aa, flux_redrock):
     if not np.all(np.isfinite(flux_redrock)):
         raise ValueError("just_specsim flux contains non-finite values")
     if np.any(flux_redrock < 0.0):
-        warnings.warn("negative just_specsim flux values were clipped to zero", RuntimeWarning)
-        flux_redrock = np.maximum(flux_redrock, 0.0)
+        warnings.warn("negative just_specsim model samples will be masked", RuntimeWarning)
     return wave_aa, flux_redrock
 
 
@@ -147,38 +128,39 @@ def _plot_simulated_spectrum(
             mock_observation, ARM_COLORS, ARM_LABELS
         ):
             wave_aa = np.asarray(arm_result["wave_aa"], dtype=np.float64)
-            intrinsic = np.asarray(
-                arm_result["flux_intrinsic"], dtype=np.float64
+            expected = np.asarray(
+                arm_result.get("flux_model", arm_result["flux_intrinsic"]), dtype=np.float64
             ) * 1.0e17
             observed = np.asarray(arm_result["flux_mock"], dtype=np.float64) * 1.0e17
             snr = np.asarray(arm_result["snr"], dtype=np.float64)
             display = (
                 np.isfinite(wave_aa)
-                & np.isfinite(intrinsic)
+                & np.isfinite(expected)
+                & arm_result["valid_mask"]
                 & np.isfinite(observed)
                 & np.isfinite(snr)
                 & (snr >= PLOT_MIN_SNR)
             )
             axes[1].plot(
-                wave_aa[display],
-                observed[display],
+                wave_aa,
+                np.where(display, observed, np.nan),
                 color=color,
                 linewidth=0.55,
                 alpha=0.65,
                 label=f"{arm_label} noisy",
             )
             axes[1].plot(
-                wave_aa[display],
-                intrinsic[display],
+                wave_aa,
+                np.where(display, expected, np.nan),
                 color=color,
                 linewidth=1.0,
                 alpha=0.95,
-                label=f"{arm_label} intrinsic",
+                label=f"{arm_label} expected",
             )
-            finite_snr = np.isfinite(wave_aa) & np.isfinite(snr)
+            finite_snr = np.isfinite(wave_aa) & np.isfinite(snr) & arm_result["valid_mask"]
             axes[2].plot(
-                wave_aa[finite_snr],
-                snr[finite_snr],
+                wave_aa,
+                np.where(finite_snr, snr, np.nan),
                 color=color,
                 linewidth=0.9,
                 label=arm_label,
@@ -232,14 +214,14 @@ def _plot_simulated_spectrum(
 
 def simulate_justspecsim_spectrum(
     redshift=0.1,
-    absolute_magnitude_r=None,
+    absolute_magnitude_r=-21.0,
     color_gr=0.5,
     apparent_magnitude=19.5,
     template_seed=1,
     exposure_time=180.0,
     exposures=1,
     seeing=0.8,
-    zenith_angle=45.0,
+    zenith_angle=ZENITH_DEG,
     effective_radius=0.0,
     ebv=0.03,
     noise_seed=42,
@@ -251,6 +233,13 @@ def simulate_justspecsim_spectrum(
     output=Path("output/justspecsim_redrock.fits"),
     plot_output=None,
     show_plot=False,
+    *,
+    spectral_model="center",
+    template_dir=None,
+    template_file=None,
+    template_version=None,
+    template_sha256=None,
+    header_version=None,
 ):
     """Generate and observe one BGS-like galaxy spectrum.
 
@@ -260,9 +249,9 @@ def simulate_justspecsim_spectrum(
     by ``JUSTExposureTimeCalculator``.
 
     ``absolute_magnitude_r`` and ``color_gr`` select the nearest basis template.
-    The current ``SpectrumMaker`` assigns that template's own DECam r apparent
-    magnitude. Set ``apparent_magnitude`` to rescale the complete spectrum to a
-    different r-band magnitude while preserving its shape and equivalent widths.
+    SpecSim applies the explicit apparent magnitude on its output grid.
+    The ETC applies the spatial profile and fiber coupling once.
+    Use just_lsf only for inputs without prior instrumental broadening.
     """
     scalar_inputs = {
         "redshift": redshift,
@@ -291,29 +280,27 @@ def simulate_justspecsim_spectrum(
     if apparent_magnitude is not None and not np.isfinite(apparent_magnitude):
         raise ValueError("apparent_magnitude must be finite")
 
-    with _just_specsim_repository(just_specsim_root) as specsim_root:
-        from just_specsim.maker import SpectrumMaker
-
-        spectrum_maker = SpectrumMaker()
-        wave_aa, flux_redrock, meta, objmeta = spectrum_maker(
-            z=redshift,
-            Mr=absolute_magnitude_r,
-            color=color_gr,
-            seed=template_seed,
-            nocolorcuts=True,
-            saveto=None,
-        )
+    source_args = dict(z=redshift, Mr=absolute_magnitude_r, color=color_gr,
+                       seed=template_seed, nocolorcuts=True)
+    basis_args = dict(template_dir=template_dir, template_file=template_file,
+                      template_version=template_version, template_sha256=template_sha256,
+                      header_version=header_version)
+    specsim_root = Path(just_specsim_root).expanduser().resolve()
+    with _just_specsim_repository(specsim_root) as module:
+        maker = module.SpectrumMaker(**basis_args)
+        source_args.update(target_ids=[target_id], apparent_magnitude=apparent_magnitude)
+        wave_aa, flux_redrock, meta, objmeta = maker(**source_args)
 
     wave_aa, flux_redrock = _validate_specsim_spectrum(wave_aa, flux_redrock)
-    native_magnitude = float(meta["MAG"])
-    target_magnitude = native_magnitude
-    magnitude_scale = 1.0
+    native_magnitude = float(meta["NATIVE_R"])
+    target_magnitude = float(meta["MAG"])
+    provenance = dict(BASEFILE=maker.basis.path.name, BASEVER=maker.basis.version,
+                      HDRVER=maker.basis.header_version or "unknown", BASEHASH=maker.basis.sha256,
+                      ROOTSEED=template_seed, SIMSEED=int(meta["SEED"]),
+                      BANDCOV=bool(meta["BANDCOV"]))
     if apparent_magnitude is not None:
-        target_magnitude = float(apparent_magnitude)
-        magnitude_scale = 10.0 ** (-0.4 * (target_magnitude - native_magnitude))
-        flux_redrock = flux_redrock * magnitude_scale
-
-    # Do not redshift or normalize again: SpectrumMaker has already done both.
+        provenance["MAGCORR"] = (float(meta["MAGCORR"]), "Final synthetic AB correction factor")
+    # Observed-frame total flux, before the ETC fiber loss.
     flux_flam = flux_redrock * SPECSIM_FLUX_SCALE
 
     calculator = JUSTExposureTimeCalculator(calc_mode=calc_mode)
@@ -329,6 +316,7 @@ def simulate_justspecsim_spectrum(
         t_exp=exposure_time,
         n_exp=exposures,
         seed=noise_seed,
+        spectral_model=spectral_model,
     )
 
     output = write_redrock_mock_spectrum(
@@ -339,19 +327,19 @@ def simulate_justspecsim_spectrum(
         dec=dec,
         primary_metadata={
             "SPECSIM": ("just_specsim", "Intrinsic spectrum generator"),
-            "SIMROOT": (str(specsim_root), "just_specsim checkout"),
+            "SIMROOT": str(specsim_root),
             "SIMZ": (redshift, "Input redshift"),
             "SIMMR": (absolute_magnitude_r, "Input rest-frame r absolute magnitude"),
             "SIMGR": (color_gr, "Input rest-frame g-r color"),
             "SIMMAG": (native_magnitude, "Native just_specsim DECam r magnitude"),
             "OBSMAG": (target_magnitude, "Final DECam r magnitude"),
-            "MAGSCALE": (magnitude_scale, "Optional apparent-magnitude scale"),
+            **provenance,
             "SIMTID": (int(meta["TEMPLATEID"]), "just_specsim template ID"),
-            "SIMSEED": (template_seed, "just_specsim template seed"),
             "VDISP": (float(objmeta["VDISP"]), "Velocity dispersion [km/s]"),
             "EXPTIME": (exposure_time, "Seconds per exposure"),
             "NEXP": (exposures, "Number of co-added exposures"),
             "SEEING": (seeing, "FWHM at 800 nm [arcsec]"),
+            "SKYMODEL": mock_observation[0]["sky_model"],
             "ZENITH": (zenith_angle, "Zenith angle [deg]"),
             "REFF": (effective_radius, "Effective radius [arcsec]"),
             "EBV": (ebv, "Galactic E(B-V)"),
@@ -396,11 +384,18 @@ def _parse_args():
         type=float,
         default=20.5,
     )
+    parser.add_argument("--template-dir", type=Path, help="External BGS library directory")
+    parser.add_argument("--template-file", type=Path, help="Absolute file or name within template-dir")
+    parser.add_argument("--template-version", help="Filename version, for example v2.3")
+    parser.add_argument("--header-version", help="Expected primary VERSION, for example v2.2")
+    parser.add_argument("--template-sha256", help="Expected SHA-256 of the BGS file")
     parser.add_argument("--template-seed", type=int, default=1)
     parser.add_argument("--exposure-time", type=float, default=900.0)
     parser.add_argument("--exposures", type=int, default=4)
     parser.add_argument("--seeing", type=float, default=0.8)
-    parser.add_argument("--zenith-angle", type=float, default=45.0)
+    parser.add_argument("--zenith-angle", type=float, default=ZENITH_DEG)
+    parser.add_argument("--spectral-model", choices=("center", "just_lsf"), default="center",
+                        help="Use just_lsf only for spectra without instrumental broadening")
     parser.add_argument("--effective-radius", type=float, default=0.0)
     parser.add_argument("--ebv", type=float, default=0.03)
     parser.add_argument("--noise-seed", type=int, default=42)

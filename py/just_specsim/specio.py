@@ -1,10 +1,118 @@
-import warnings
+from dataclasses import dataclass
+from hashlib import sha256
 import os
+from pathlib import Path
+import re
+import warnings
+
 import fitsio
 from astropy.io import fits
 from astropy.table import Table
 import numpy as np
-from glob import glob
+
+
+@dataclass(frozen=True)
+class BasisTemplate:
+    """Identity of one DESI basis file, independent of the collection version."""
+
+    path: Path
+    version: str
+    header_version: str | None
+    sha256: str
+
+
+def _basis_type(objtype):
+    name = objtype.lower()
+    return "star" if name in ("std", "mws_star") else name
+
+
+def _basis_path(objtype, template_dir=None, template_file=None, template_version=None):
+    """Resolve exactly one conventional filename without using modification times."""
+    prefix = _basis_type(objtype) + "_templates_"
+    root = template_dir if template_dir is not None else os.getenv("DESI_BASIS_TEMPLATES")
+    directory = (Path(root).expanduser() if root else
+                 Path(__file__).resolve().parents[2] / "example" / "DESI_templates")
+    if template_file is not None:
+        path = Path(template_file).expanduser()
+        if not path.is_absolute():
+            path = directory / path
+        if template_dir is not None and path.parent.resolve() != directory.resolve():
+            raise ValueError("template_file is outside the supplied template_dir")
+        if not path.is_file():
+            raise FileNotFoundError(path)
+    else:
+        candidates = sorted(p for p in directory.glob(prefix + "*.fits") if p.is_file())
+        if not candidates:
+            raise FileNotFoundError(f"No {objtype} templates found in {directory}")
+        if template_version is not None:
+            candidates = [p for p in candidates if p.name == f"{prefix}{template_version}.fits"]
+            if not candidates:
+                raise ValueError(f"No {objtype} template_version={template_version!r} in {directory}")
+        if len(candidates) != 1:
+            names = ", ".join(p.name for p in candidates)
+            raise ValueError(f"Multiple {objtype} templates in {directory}: {names}. "
+                             "Specify template_file or template_version.")
+        path = candidates[0]
+    if not path.name.lower().startswith(prefix) or not path.name.lower().endswith(".fits"):
+        raise ValueError(f"Expected a {prefix}<version>.fits filename, got {path.name}")
+    version = path.name[len(prefix):-5]
+    if not version or (template_version is not None and version != template_version):
+        raise ValueError(f"template_version={template_version!r} does not match {path.name}")
+    # Record the selected filename, including aliases used for pinned libraries.
+    # The hash identifies the file contents even if the path is a symlink.
+    return path.parent.resolve(strict=True) / path.name, version
+
+
+def find_basis_template(objtype, indir=None):
+    """Return the absolute filename of the unique basis for this object type."""
+    path, _ = _basis_path(objtype, template_dir=indir)
+    return str(path)
+
+
+def resolve_basis_template(objtype, *, template_dir=None, template_file=None,
+                           template_version=None, template_sha256=None, header_version=None):
+    """Select and fingerprint a DESI basis file without loading its spectra.
+
+    Supply an absolute file or a filename within the template directory. The
+    default directory is DESI_BASIS_TEMPLATES, then the checkout's
+    example/DESI_templates. With multiple files, select a file or filename
+    version explicitly. The SHA-256 and primary VERSION pins verify that
+    selection independently. The filename label (e.g. v2.3) can differ from
+    the header (e.g. v2.2) and from the DESI collection release.
+    """
+    path, version = _basis_path(objtype, template_dir, template_file, template_version)
+    if template_sha256 is not None and (
+            not isinstance(template_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", template_sha256)):
+        raise ValueError("template_sha256 must contain 64 hexadecimal digits")
+    header = fits.getheader(path, 0)
+    if "OBJTYPE" in header and _basis_type(str(header["OBJTYPE"])) != _basis_type(objtype):
+        raise ValueError(f"OBJTYPE={header['OBJTYPE']!r} does not match {objtype!r} in {path}")
+    primary = header.get("VERSION")
+    if primary is not None:
+        primary = str(primary).strip()
+    if header_version is not None and primary != header_version:
+        raise ValueError(f"header_version={header_version!r} does not match VERSION={primary!r} in {path}")
+    digest = sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    checksum = digest.hexdigest()
+    if template_sha256 is not None and checksum != template_sha256.lower():
+        raise ValueError(f"template_sha256 mismatch for {path}: expected {template_sha256}, got {checksum}")
+    if primary is not None and primary != version:
+        warnings.warn(f"{path.name} has filename version {version} and primary VERSION={primary}",
+                      UserWarning, stacklevel=2)
+    return BasisTemplate(path, version, primary, checksum)
+
+
+def _basis_hdu_index(hdus, name, position):
+    """Use named HDUs first, retaining unlabelled legacy HDUs in fixed slots."""
+    if name in hdus:
+        return hdus.index_of(name)
+    if position < len(hdus) and not hdus[position].header.get("EXTNAME"):
+        return position
+    raise KeyError(f"Missing {name} HDU in {hdus.filename()}")
+
 
 def read_basis_templates(objtype, subtype='', outwave=None, nspec=None,
                          infile=None, onlymeta=False, verbose=False):
@@ -37,19 +145,12 @@ def read_basis_templates(objtype, subtype='', outwave=None, nspec=None,
         table varies depending on what OBJTYPE has been read.
 
     Raises:
-        EnvironmentError: If the required $DESI_BASIS_TEMPLATES environment
-            variable is not set.
+        ValueError: If template selection is ambiguous.
         IOError: If the basis template file is not found.
 
     """
-    ltype = objtype.lower()
-    if objtype == 'STD':
-        ltype = 'star'
-    if objtype == 'MWS_STAR':
-        ltype = 'star'
-
     if infile is None:
-        infile = find_basis_template(ltype)
+        infile = find_basis_template(objtype)
 
     if onlymeta:
         # log.info('Reading {} metadata.'.format(infile))
@@ -62,8 +163,9 @@ def read_basis_templates(objtype, subtype='', outwave=None, nspec=None,
                                           'AI_CIV', 'ERR_AI_CIV','NCIV_450', 'VMIN_CIV_450',
                                           'VMAX_CIV_450', 'POSMIN_CIV_450', 'FMIN_CIV_450')))
         else:
-            print(infile)
-            meta = Table(fitsio.read(infile, ext=1, upper=True))
+            with fits.open(infile) as fx:
+                ext = 1 if objtype.upper() == "QSO" else _basis_hdu_index(fx, "METADATA", 1)
+            meta = Table(fitsio.read(infile, ext=ext, upper=True))
 
         if (objtype.upper() == 'WD') and (subtype != ''):
             keep = np.where(meta['WDTYPE'] == subtype.upper())[0]
@@ -107,14 +209,9 @@ def read_basis_templates(objtype, subtype='', outwave=None, nspec=None,
                                           'VMAX_CIV_450', 'POSMIN_CIV_450', 'FMIN_CIV_450')))
     else:
         with fits.open(infile) as fx:
-            try:
-                flux = fx['FLUX'].data
-                meta = Table(fx['METADATA'].data)
-                wave = fx['WAVE'].data
-            except:
-                flux = fx[0].data
-                meta = Table(fx[1].data)
-                wave = fx[2].data
+            flux = fx[_basis_hdu_index(fx, "FLUX", 0)].data
+            meta = Table(fx[_basis_hdu_index(fx, "METADATA", 1)].data)
+            wave = fx[_basis_hdu_index(fx, "WAVE", 2)].data
 
             if 'COLORS' in fx:
                 colors = fx['COLORS'].data
@@ -175,20 +272,6 @@ def read_basis_templates(objtype, subtype='', outwave=None, nspec=None,
 
     return outflux, outwave, meta
 
-def find_basis_template(objtype, indir=None):
-    """
-    Return the most recent template in $DESI_BASIS_TEMPLATE/{objtype}_template*.fits
-    """
-    if indir is None:
-        indir = "DESI_templates/"
-
-    objfile_wild = os.path.join(indir, objtype.lower()+'_templates_*.fits')
-    objfiles = glob(objfile_wild)
-    objfiles.sort(key=os.path.getmtime)
-    if len(objfiles) > 0:
-        return objfiles[-1]
-    else:
-        raise IOError('No {} templates found in {}'.format(objtype, objfile_wild))
 
 def empty_metatable(nmodel=1, objtype='ELG', subtype='', simqso=False, input_meta=False):
     """Initialize template metadata tables depending on the given object type.

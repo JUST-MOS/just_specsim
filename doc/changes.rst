@@ -1,6 +1,16 @@
 Project history
 ===============
 
+Unreleased
+----------
+
+* Pin BGS libraries by file, version labels and SHA-256. Install line data with the package.
+* Derive seeds per TARGETID and normalize AB magnitudes on the final grid.
+  Keep failed simulations and missing fits in the parent catalog.
+* Use JUST ETC v1.2.1 in the single-target example. Preserve invalid model masks
+  and record the sky model. The example zenith angle changes from 45° to
+  about 33.56°. See the :doc:`guide`.
+
 2026-11-27
 ----------
 

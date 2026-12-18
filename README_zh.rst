@@ -9,6 +9,7 @@ JUST 光谱模拟
 ------------
 
 * `生成单天体模拟观测 <doc/guide_zh.rst>`__。用静止系绝对星等和颜色选择 DESI 亮星系巡天（BGS）模板，再用 JUST ETC 加入仪器响应和噪声，输出 Redrock 可读取的 FITS 文件。
+* `生成目标目录并回填拟合结果 <doc/api_zh.rst>`__。固定模板文件和校验值，指定 DECam r 总视星等，按目标编号派生随机种子。母表保留模拟失败或缺少拟合记录的目标。
 * `复现冷湖 BGS 实验 <research/lenghu_bgs/README_zh.md>`__。在两种天空背景模型下模拟 DESI EDR 星系的 FastSpecFit 模型光谱，再拟合红移。运行完整的小样本复现实验需要 Gravity 上的课题组归档数据。
 * `查看已有结果 <research/lenghu_bgs/results/README_zh.md>`__。公开数据表包含两种光纤模型的逐目标拟合结果、成功率曲线和曝光时间阈值。
 
