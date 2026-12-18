@@ -24,6 +24,10 @@ JUST 光谱模拟
     cd just_specsim
     python -m pip install -e .
 
+参阅 `0.2.0 更新记录 <doc/changes_zh.rst>`__，了解 BGS 目标目录、默认天顶角变化和 JUST ETC v1.2.1 兼容性。BGS 基础模板库需单独下载。
+
+运行源码测试时，先执行 ``python -m pip install -e ".[test]"``，再执行 ``python -m pytest py/just_specsim/test research/lenghu_bgs/test_workflow.py``。安装 JUST ETC v1.2.1 后可用 ``python -m pytest example/test_etc_bridge.py`` 验证两个软件的兼容性。
+
 快速上手：复核公开结果表
 ------------------------
 
